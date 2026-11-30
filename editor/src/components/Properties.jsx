@@ -178,7 +178,7 @@ function ElementProps({ element }) {
 const VIDEO_RATIOS = ['16:9', '4:3', '1:1', '9:16'];
 
 function VideoProps({ element }) {
-  const { url, aspectRatio, autoplay, autoplayDelay, hideControls, maxWidth, borderRadius } = element.props;
+  const { url, aspectRatio, autoplay, autoplayDelay, hideControls, pauseOnForm, autoplaySound, maxWidth, borderRadius } = element.props;
   function update(p) { updateElementProps(element.id, p); commitChange('Edit video'); }
 
   return (
@@ -220,10 +220,22 @@ function VideoProps({ element }) {
           </label>
         )}
       </PropField>
+      <PropField label="Start with sound">
+        <label class="prop-checkbox">
+          <input type="checkbox" checked={!!autoplaySound} onChange={e => update({ autoplaySound: e.target.checked })} />
+          <span>Start with sound as early as the browser allows: on load if permitted, otherwise on the visitor's first click, tap or key press</span>
+        </label>
+      </PropField>
       <PropField label="Controls">
         <label class="prop-checkbox">
           <input type="checkbox" checked={!!hideControls} onChange={e => update({ hideControls: e.target.checked })} />
           <span>Hide player controls (click video to play/pause)</span>
+        </label>
+      </PropField>
+      <PropField label="Forms">
+        <label class="prop-checkbox">
+          <input type="checkbox" checked={!!pauseOnForm} onChange={e => update({ pauseOnForm: e.target.checked })} />
+          <span>Pause when the visitor clicks a link to a form or starts filling one in</span>
         </label>
       </PropField>
     </>
@@ -875,6 +887,26 @@ function ContainerProps({ row }) {
       <DirectionPicker value={props.direction} onChange={val => update({ direction: val })} />
       <PropField label="Background Color">
         <ColorSelector value={props.bgColor || ''} onChange={v => { updateRowProps(row.id, { bgColor: v }); commitChange('Change container background'); }} placeholder="none" />
+      </PropField>
+      <PropField label="Pin while scrolling">
+        <select class="prop-input" value={props.pin || ''} onChange={e => update({ pin: e.target.value || undefined })}>
+          <option value="">Off</option>
+          <option value="top">Stick to the top</option>
+          <option value="side">Top on small screens, beside the content on wide ones</option>
+        </select>
+        {props.pin === 'side' && (
+          <label class="prop-checkbox" style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
+            <span>On wide screens, start beside</span>
+            <input type="number" min="0" step="1" class="prop-input" style={{ width: 52 }}
+              value={props.pinSpanAbove ?? 0}
+              onInput={e => update({ pinSpanAbove: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+            <span>containers above</span>
+          </label>
+        )}
+        <label class="prop-checkbox" style={{ marginTop: 6 }}>
+          <input type="checkbox" checked={!!props.coverPinned} onChange={e => update({ coverPinned: e.target.checked || undefined })} />
+          <span>Slides over a pinned container (this one and everything below it)</span>
+        </label>
       </PropField>
     </>
   );

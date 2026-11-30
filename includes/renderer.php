@@ -102,6 +102,11 @@ function nomentor_generate_static_html($post) {
   global $_nomentor_current_slug;
   $_nomentor_current_slug = $post->post_name;
 
+  // Pinned rows (sticky video etc.): classes per row + the CSS that drives them
+  global $_nomentor_video_pause_form;
+  $_nomentor_video_pause_form = false;
+  $pin_css = nomentor_pin_layout($rows);
+
   $body = '';
   foreach ($rows as $row) {
     $body .= nomentor_render_row($row);
@@ -204,6 +209,7 @@ function nomentor_generate_static_html($post) {
   // Effects: CSS goes inline in <style>, entrance observer at end of body
   $effects_css = nomentor_effects_css();
   $page_scripts .= nomentor_effects_entrance_script();
+  $page_scripts .= nomentor_video_pause_form_script();
 
   // Page direction
   $direction = 'rtl';
@@ -277,7 +283,7 @@ function nomentor_generate_static_html($post) {
       body { {$mobile_font}font-size: {$mobile['base']}px; }
 
     }
-{$responsive_css}{$effects_css}  </style>
+{$responsive_css}{$effects_css}{$pin_css}  </style>
 {$head_scripts}</head>
 <body>
 <main>
@@ -330,6 +336,96 @@ function nomentor_add_css($selector, $rules) {
   $_nomentor_element_css[] = "    {$selector} { {$css} }";
 }
 
+/**
+ * Pinned rows. A row with props.pin stays stuck to the top of the screen while
+ * the rows after it scroll underneath; the first later row with
+ * props.coverPinned — and every row after that one — slides over it.
+ *
+ * pin = 'side' additionally turns the page into two columns on wide screens:
+ * the pinned row fills the leading column (right in RTL; full viewport height,
+ * content centred) and the rows up to the covering row scroll in the other. props.pinSpanAbove
+ * pulls that many rows above the pinned row into the scrolling column, so the
+ * split can start higher than the row's own position (which is what mobile
+ * uses). Placement is explicit grid rows because the pinned row has to span
+ * rows it does not sit next to in the document.
+ *
+ * Returns the CSS; row classes are left in $_nomentor_row_classes.
+ */
+function nomentor_pin_layout($rows) {
+  global $_nomentor_row_classes;
+  $_nomentor_row_classes = [];
+
+  // Only rows that actually render, and only ones we can address by id.
+  $visible = [];
+  foreach ($rows as $row) {
+    if (empty($row['elements']) || !is_array($row['elements']) || empty($row['id'])) continue;
+    $visible[] = $row;
+  }
+
+  $pin_at = null;
+  foreach ($visible as $i => $row) {
+    $mode = $row['props']['pin'] ?? '';
+    if ($mode === 'top' || $mode === 'side') { $pin_at = $i; break; }
+  }
+  if ($pin_at === null) return '';
+
+  $pin   = $visible[$pin_at];
+  $side  = ($pin['props']['pin'] === 'side');
+  $cover_at = null;
+  for ($i = $pin_at + 1; $i < count($visible); $i++) {
+    if (!empty($visible[$i]['props']['coverPinned'])) { $cover_at = $i; break; }
+  }
+
+  $_nomentor_row_classes[$pin['id']] = ' nm-pin' . ($side ? ' nm-pin-side' : '');
+  if ($cover_at !== null) $_nomentor_row_classes[$visible[$cover_at]['id']] = ' nm-cover';
+
+  // A pinned video may never eat the screen: cap its width from the viewport
+  // height (the video publishes its ratio and own max width as variables).
+  $css  = "    .nm-pin { position: sticky; top: 0; z-index: 20; }\n";
+  $css .= "    .nm-pin .nm-video { max-width: min(var(--nm-mw, 100%), calc(46vh * var(--nm-ar, 1.7778))) !important; }\n";
+  $css .= "    :where(.nm-cover, .nm-cover ~ .nm-container) { background-color: #fff; }\n";
+  $css .= "    .nm-cover, .nm-cover ~ .nm-container { position: relative; z-index: 30; }\n";
+  // Too short to share with a pinned row (phone in landscape): let it scroll.
+  $css .= "    @media (max-height: 420px) { .nm-pin { position: static; } }\n";
+
+  if ($side) {
+    $above = max(0, intval($pin['props']['pinSpanAbove'] ?? 0));
+    $line  = 0;                       // grid row line of the current non-pinned row
+    $start = max(1, $pin_at + 1 - $above);
+    $cover_line = null;
+    $rules = '';
+    foreach ($visible as $i => $row) {
+      if ($i === $pin_at) continue;
+      $line++;
+      if ($i === $cover_at) $cover_line = $line;
+      $beside = ($line >= $start) && ($cover_line === null);
+      $rules .= '      main > .nm-el-' . esc_attr($row['id']) . ' { grid-row: ' . $line . '; grid-column: ' . ($beside ? '2' : '1 / -1') . "; }\n";
+    }
+    $end = $line + 1;
+    $rules .= '      main > .nm-el-' . esc_attr($pin['id']) . ' { grid-row: ' . $start . ' / ' . $end . "; grid-column: 1; align-self: start; height: 100vh; justify-content: center; }\n";
+    $css .= "    @media (min-width: 1200px) and (min-height: 421px) {\n"
+      . "      main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }\n"
+      . $rules
+      . "      .nm-pin-side .nm-video { max-width: min(var(--nm-mw, 100%), calc(78vh * var(--nm-ar, 1.7778))) !important; }\n"
+      . "    }\n";
+  }
+  return $css;
+}
+
+/**
+ * Videos with "pause when the visitor heads to a form" stop as soon as a form
+ * field takes focus or a link that jumps to a form is clicked. Scrolling past
+ * a form deliberately does nothing: someone only looking is still watching.
+ */
+function nomentor_video_pause_form_script() {
+  global $_nomentor_video_pause_form;
+  if (empty($_nomentor_video_pause_form)) return '';
+  return "<script>(function(){function pause(){document.documentElement.setAttribute('data-nm-form-intent','');document.querySelectorAll('[data-nm-pause-form] iframe').forEach(function(f){var s=f.src||'';try{if(s.indexOf('player.vimeo.com')>-1)f.contentWindow.postMessage(JSON.stringify({method:'pause'}),'https://player.vimeo.com');else if(s.indexOf('youtube.com')>-1)f.contentWindow.postMessage(JSON.stringify({event:'command',func:'pauseVideo',args:[]}),'https://www.youtube.com');}catch(e){}});}"
+    . "document.addEventListener('focusin',function(e){if(e.target.closest&&e.target.closest('.nm-form'))pause();});"
+    . "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href^=\"#\"]');if(!a)return;var id=a.getAttribute('href').slice(1);var t=id&&document.getElementById(id);if(t&&(t.matches('.nm-form')||t.querySelector('.nm-form')))pause();});"
+    . "})();</script>\n";
+}
+
 function nomentor_render_row($row) {
   if (empty($row['elements']) || !is_array($row['elements'])) return '';
 
@@ -344,6 +440,8 @@ function nomentor_render_row($row) {
   nomentor_collect_responsive_props($id, $row['props'] ?? []);
   if ($id) $cls .= ' nm-el-' . esc_attr($id);
   $cls .= nomentor_extra_classes($row['props'] ?? []);
+  global $_nomentor_row_classes;
+  if ($id && !empty($_nomentor_row_classes[$id])) $cls .= $_nomentor_row_classes[$id];
   $cls .= nomentor_effect_classes($row['props']['effects'] ?? null);
   nomentor_mark_effects_used($row['props']['effects'] ?? null);
   $row_html_id = esc_attr($row['props']['anchorId'] ?? $id);
@@ -880,7 +978,18 @@ function nomentor_render_video($element) {
   $outer = nomentor_build_style($props, $id);
   $outer .= ($outer ? '; ' : '') . 'width: 100%';
   $mw = $props['maxWidth'] ?? '';
-  if ($mw !== '') $outer .= '; max-width: ' . esc_attr($mw) . '; margin-inline: auto';
+  if ($mw !== '') $outer .= '; max-width: ' . esc_attr($mw) . '; margin-inline: auto; --nm-mw: ' . esc_attr($mw);
+  // Ratio as a number, so a pinned row can size the video from viewport height.
+  $outer .= '; --nm-ar: ' . ($h > 0 ? round($w / $h, 4) : 1.7778);
+  $pause_form = !empty($props['pauseOnForm']);
+  if ($pause_form) {
+    global $_nomentor_video_pause_form;
+    $_nomentor_video_pause_form = true;
+    // YouTube only obeys postMessage commands with its JS API switched on.
+    if (strpos($embed, 'youtube.com') !== false && strpos($embed, 'enablejsapi=1') === false) {
+      $embed .= (strpos($embed, '?') !== false ? '&' : '?') . 'enablejsapi=1';
+    }
+  }
   $radius = !empty($props['borderRadius']) ? 'border-radius:' . intval($props['borderRadius']) . 'px;overflow:hidden;' : '';
   $outer_attr = $outer ? " style=\"{$outer}\"" : '';
 
@@ -889,25 +998,40 @@ function nomentor_render_video($element) {
 
   $overlay = '';
   $script  = '';
-  if ($hide_controls && $html_id) {
+  $auto_sound = !empty($props['autoplaySound']);
+  if (($hide_controls || $auto_sound) && $html_id) {
     // Controls are hidden, but the iframe by itself doesn't respond to
     // clicks for play/pause. Load the provider's JS API on demand and use
     // it to toggle playback when the overlay is clicked. Initial state:
     // the iframe loads its poster (no autoplay); the centered play button
     // sits on top and becomes a pause icon while playing.
     $is_youtube = strpos($embed, 'youtube.com') !== false;
-    if ($is_youtube) {
+    if ($is_youtube && strpos($embed, 'enablejsapi=1') === false) {
       // YouTube requires enablejsapi=1 for postMessage-based control.
       $embed .= (strpos($embed, '?') !== false ? '&' : '?') . 'enablejsapi=1';
     }
     $iframe = '<iframe src="' . esc_url($embed) . '" loading="lazy" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen '
       . 'style="' . $iframe_style . '"></iframe>';
-    $overlay = '<button type="button" class="nm-video-play" aria-label="Play video">'
+    if ($hide_controls) $overlay = '<button type="button" class="nm-video-play" aria-label="Play video">'
       . '<span class="nm-video-play-circle nm-video-play-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></span>'
       . '<span class="nm-video-play-circle nm-video-pause-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></span>'
       . '</button>';
     $provider = $is_youtube ? 'youtube' : 'vimeo';
-    $script   = "<script>(function(){var el=document.getElementById('" . esc_js($html_id) . "');if(!el)return;var btn=el.querySelector('.nm-video-play'),iframe=el.querySelector('iframe');if(!btn||!iframe)return;var provider='" . $provider . "',player=null,playing=false;function setPlaying(p){playing=p;el.classList.toggle('is-playing',p);btn.setAttribute('aria-label',p?'Pause video':'Play video');}function loadSDK(cb){if(provider==='vimeo'){if(window.Vimeo&&window.Vimeo.Player){cb();return;}var ex=document.getElementById('nm-vimeo-sdk');if(ex){ex.addEventListener('load',cb);return;}var s=document.createElement('script');s.id='nm-vimeo-sdk';s.src='https://player.vimeo.com/api/player.js';s.onload=cb;document.head.appendChild(s);}else{if(window.YT&&window.YT.Player){cb();return;}var prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=function(){if(prev)prev();cb();};if(!document.getElementById('nm-yt-sdk')){var s=document.createElement('script');s.id='nm-yt-sdk';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);}}}function init(){if(provider==='vimeo'){player=new Vimeo.Player(iframe);player.on('play',function(){setPlaying(true);});player.on('pause',function(){setPlaying(false);});player.on('ended',function(){setPlaying(false);});}else{player=new YT.Player(iframe,{events:{onStateChange:function(e){if(e.data===1)setPlaying(true);else if(e.data===2||e.data===0)setPlaying(false);}}});}}loadSDK(init);btn.addEventListener('click',function(){if(!player)return;if(playing){provider==='vimeo'?player.pause():player.pauseVideo();}else{provider==='vimeo'?player.play():player.playVideo();}});})();</script>\n";
+    // autoplaySound: browsers refuse sound-on autoplay until the visitor has
+    // interacted, so try once when the player is ready and again on the first
+    // click, tap, key press or scroll (a scroll rarely counts, but costs
+    // nothing to try). It never starts a video the visitor already started or
+    // one they walked away from towards a form.
+    $auto_js = $auto_sound ? 'true' : 'false';
+    $script  = "<script>(function(){var el=document.getElementById('" . esc_js($html_id) . "');if(!el)return;var btn=el.querySelector('.nm-video-play'),iframe=el.querySelector('iframe');if(!iframe)return;var provider='" . $provider . "',player=null,playing=false,started=false,auto={$auto_js};"
+      . "function setPlaying(p){playing=p;if(p){started=true;unbind();}el.classList.toggle('is-playing',p);if(btn)btn.setAttribute('aria-label',p?'Pause video':'Play video');}"
+      . "function loadSDK(cb){if(provider==='vimeo'){if(window.Vimeo&&window.Vimeo.Player){cb();return;}var ex=document.getElementById('nm-vimeo-sdk');if(ex){ex.addEventListener('load',cb);return;}var s=document.createElement('script');s.id='nm-vimeo-sdk';s.src='https://player.vimeo.com/api/player.js';s.onload=cb;document.head.appendChild(s);}else{if(window.YT&&window.YT.Player){cb();return;}var prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=function(){if(prev)prev();cb();};if(!document.getElementById('nm-yt-sdk')){var s=document.createElement('script');s.id='nm-yt-sdk';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);}}}"
+      . "function play(){try{var r=provider==='vimeo'?player.play():player.playVideo();if(r&&r.catch)r.catch(function(){});}catch(e){}}"
+      . "function tryStart(e){if(started||!player||document.documentElement.hasAttribute('data-nm-form-intent'))return;var t=e&&e.target;if(t&&t.closest&&t.closest('.nm-form,a[href^=\"#\"],.nm-video-play'))return;play();}"
+      . "var evs=['click','touchend','keydown','scroll'];function unbind(){evs.forEach(function(n){window.removeEventListener(n,tryStart,true);});}"
+      . "function ready(){if(!auto)return;evs.forEach(function(n){window.addEventListener(n,tryStart,{capture:true,passive:true});});tryStart();}"
+      . "function init(){if(provider==='vimeo'){player=new Vimeo.Player(iframe);player.on('play',function(){setPlaying(true);});player.on('pause',function(){setPlaying(false);});player.on('ended',function(){setPlaying(false);});player.ready().then(ready);}else{player=new YT.Player(iframe,{events:{onReady:ready,onStateChange:function(e){if(e.data===1)setPlaying(true);else if(e.data===2||e.data===0)setPlaying(false);}}});}}"
+      . "loadSDK(init);if(btn)btn.addEventListener('click',function(){if(!player)return;if(playing){provider==='vimeo'?player.pause():player.pauseVideo();}else{play();}});})();</script>\n";
   } elseif ($delay > 0 && $html_id) {
     $iframe = '<iframe data-nm-src="' . esc_url($embed) . '" loading="lazy" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen '
       . 'style="' . $iframe_style . '"></iframe>';
@@ -918,7 +1042,8 @@ function nomentor_render_video($element) {
       . 'style="' . $iframe_style . '"></iframe>';
   }
 
-  return "<div{$a['id_attr']}{$a['cls_attr']}{$outer_attr}>\n  <div style=\"{$box}\">{$iframe}{$overlay}</div>\n</div>\n{$script}";
+  $pause_attr = $pause_form ? ' data-nm-pause-form' : '';
+  return "<div{$a['id_attr']}{$a['cls_attr']}{$pause_attr}{$outer_attr}>\n  <div style=\"{$box}\">{$iframe}{$overlay}</div>\n</div>\n{$script}";
 }
 
 function nomentor_render_grid($element) {
