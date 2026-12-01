@@ -178,15 +178,20 @@ function ElementProps({ element }) {
 const VIDEO_RATIOS = ['16:9', '4:3', '1:1', '9:16'];
 
 function VideoProps({ element }) {
-  const { url, aspectRatio, autoplay, autoplayDelay, hideControls, pauseOnForm, autoplaySound, maxWidth, borderRadius } = element.props;
+  const { url, aspectRatio, autoplay, autoplayDelay, hideControls, pauseOnForm, autoplaySound, poster, maxWidth, borderRadius } = element.props;
   function update(p) { updateElementProps(element.id, p); commitChange('Edit video'); }
 
   return (
     <>
       <PropField label="Video URL">
-        <input type="text" class="prop-input" value={url || ''} placeholder="https://vimeo.com/123456789 or YouTube URL"
+        <input type="text" class="prop-input" value={url || ''} placeholder="Vimeo / YouTube URL, or a direct .mp4 / .m3u8 link"
           onInput={e => updateElementProps(element.id, { url: e.target.value })}
           onBlur={() => commitChange('Set video URL')} />
+      </PropField>
+      <PropField label="Poster image (direct file links only)">
+        <input type="text" class="prop-input" value={poster || ''} placeholder="Image URL shown before the video plays"
+          onInput={e => updateElementProps(element.id, { poster: e.target.value })}
+          onBlur={() => commitChange('Set video poster')} />
       </PropField>
       <PropField label="Aspect Ratio">
         <div class="prop-btn-group">
