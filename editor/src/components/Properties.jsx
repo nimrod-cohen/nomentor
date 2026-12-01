@@ -168,6 +168,7 @@ function ElementProps({ element }) {
     case 'timer': return <TimerProps element={element} />;
     case 'form': return <FormProps element={element} />;
     case 'separator': return <SeparatorProps element={element} />;
+    case 'accordion': return <AccordionProps element={element} />;
     case 'video': return <VideoProps element={element} />;
     default: return null;
   }
@@ -737,6 +738,64 @@ function ListProps({ element }) {
   );
 }
 
+// ── Accordion (collapsible Q&A) ──
+
+function AccordionProps({ element }) {
+  const { items, questionColor, answerColor, dividerColor, openFirst } = element.props;
+  function update(p) { updateElementProps(element.id, p); commitChange('Edit Q&A'); }
+  function updateItem(idx, patch) { update({ items: (items || []).map((item, i) => i === idx ? { ...item, ...patch } : item) }); }
+  function addItem() { update({ items: [...(items || []), { id: 'qa' + Date.now(), question: 'New question?', answer: '' }] }); }
+  function removeItem(idx) { update({ items: (items || []).filter((_, i) => i !== idx) }); }
+  function moveItem(idx, dir) {
+    const list = [...(items || [])];
+    const swapIdx = idx + dir;
+    if (swapIdx < 0 || swapIdx >= list.length) return;
+    [list[idx], list[swapIdx]] = [list[swapIdx], list[idx]];
+    update({ items: list });
+  }
+
+  return (
+    <>
+      <PropField label="Question Color">
+        <ColorSelector value={questionColor || ''} onChange={v => update({ questionColor: v })} placeholder="inherit" />
+      </PropField>
+      <PropField label="Answer Color">
+        <ColorSelector value={answerColor || ''} onChange={v => update({ answerColor: v })} placeholder="inherit" />
+      </PropField>
+      <PropField label="Divider Color">
+        <ColorSelector value={dividerColor || ''} onChange={v => update({ dividerColor: v })} placeholder="default" />
+      </PropField>
+      <PropField label="Start">
+        <label class="prop-checkbox">
+          <input type="checkbox" checked={!!openFirst} onChange={e => update({ openFirst: e.target.checked })} />
+          <span>Open the first question (all others start collapsed)</span>
+        </label>
+      </PropField>
+      <PropField label="Questions">
+        <div class="form-fields-list">
+          {(items || []).map((item, i) => (
+            <div key={item.id || i} class="list-item-editor">
+              <div class="form-field-header">
+                <span style={{ fontSize: '11px', color: '#999' }}>#{i + 1}</span>
+                <div class="form-field-actions">
+                  <button class="form-field-action" onClick={() => moveItem(i, -1)} disabled={i === 0}>&uarr;</button>
+                  <button class="form-field-action" onClick={() => moveItem(i, 1)} disabled={i === (items || []).length - 1}>&darr;</button>
+                  <button class="form-field-action form-field-remove" onClick={() => removeItem(i)}>&times;</button>
+                </div>
+              </div>
+              <input type="text" class="prop-input" dir="auto" value={item.question || ''} placeholder="Question"
+                onInput={e => updateItem(i, { question: e.target.value })} style={{ marginBottom: '3px' }} />
+              <textarea class="prop-input" dir="auto" rows={4} value={item.answer || ''} placeholder="Answer"
+                onInput={e => updateItem(i, { answer: e.target.value })} />
+            </div>
+          ))}
+        </div>
+        <button class="palette-add-btn" onClick={addItem}>+ Add Question</button>
+      </PropField>
+    </>
+  );
+}
+
 // ── Timer ──
 
 const TIMEZONES = [
@@ -911,6 +970,12 @@ function ContainerProps({ row }) {
         <label class="prop-checkbox" style={{ marginTop: 6 }}>
           <input type="checkbox" checked={!!props.coverPinned} onChange={e => update({ coverPinned: e.target.checked || undefined })} />
           <span>Slides over a pinned container (this one and everything below it)</span>
+        </label>
+      </PropField>
+      <PropField label="Drawer">
+        <label class="prop-checkbox">
+          <input type="checkbox" checked={!!props.drawer} onChange={e => update({ drawer: e.target.checked || undefined })} />
+          <span>Hide from the page and open as a full-screen drawer when a link to it (or to anything inside it) is clicked</span>
         </label>
       </PropField>
     </>

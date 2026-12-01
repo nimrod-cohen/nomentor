@@ -106,6 +106,9 @@ function nomentor_generate_static_html($post) {
   global $_nomentor_video_pause_form;
   $_nomentor_video_pause_form = false;
   $pin_css = nomentor_pin_layout($rows);
+  global $_nomentor_has_drawer, $_nomentor_has_accordion;
+  $_nomentor_has_drawer = false;
+  $_nomentor_has_accordion = false;
 
   $body = '';
   foreach ($rows as $row) {
@@ -210,6 +213,10 @@ function nomentor_generate_static_html($post) {
   $effects_css = nomentor_effects_css();
   $page_scripts .= nomentor_effects_entrance_script();
   $page_scripts .= nomentor_video_pause_form_script();
+  $page_scripts .= nomentor_drawer_script();
+  // Emitted after the pin rules on purpose: a drawer that follows a covering
+  // row must stay fixed, not inherit that row's position:relative.
+  $late_css = nomentor_drawer_css() . nomentor_accordion_css();
 
   // Page direction
   $direction = 'rtl';
@@ -292,7 +299,7 @@ function nomentor_generate_static_html($post) {
       body { {$mobile_font}font-size: {$mobile['base']}px; }
 
     }
-{$responsive_css}{$effects_css}{$pin_css}  </style>
+{$responsive_css}{$effects_css}{$pin_css}{$late_css}  </style>
 {$head_scripts}</head>
 <body>
 <main>
@@ -368,6 +375,7 @@ function nomentor_pin_layout($rows) {
   $visible = [];
   foreach ($rows as $row) {
     if (empty($row['elements']) || !is_array($row['elements']) || empty($row['id'])) continue;
+    if (!empty($row['props']['drawer'])) continue;   // out of the page flow
     $visible[] = $row;
   }
 
@@ -421,6 +429,93 @@ function nomentor_pin_layout($rows) {
   return $css;
 }
 
+function nomentor_drawer_css() {
+  global $_nomentor_has_drawer;
+  if (empty($_nomentor_has_drawer)) return '';
+  return "    main > .nm-container.nm-drawer { position: fixed; inset: 0; z-index: 1000; width: auto; max-width: none; height: 100%; height: 100dvh; margin: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; outline: none; transform: translateY(100%); visibility: hidden; box-shadow: 0 -16px 48px rgba(0,0,0,.18); transition: transform 420ms cubic-bezier(.16,1,.3,1), visibility 0s linear 420ms; }\n"
+    . "    main > .nm-container.nm-drawer.is-open { transform: none; visibility: visible; transition: transform 420ms cubic-bezier(.16,1,.3,1), visibility 0s; }\n"
+    . "    :where(.nm-drawer) { background-color: #fff; }\n"
+    // Auto margins centre the content when it is shorter than the screen and
+    // collapse (instead of clipping the top) when it is taller.
+    . "    .nm-drawer > .nm-drawer-close + * { margin-top: auto !important; }\n"
+    . "    .nm-drawer > :last-child { margin-bottom: auto !important; }\n"
+    . "    .nm-drawer-close { position: sticky; top: 0; z-index: 2; align-self: flex-end; flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(0,0,0,.06); color: inherit; cursor: pointer; transition: background 160ms ease-out; }\n"
+    . "    .nm-drawer-close:hover { background: rgba(0,0,0,.12); }\n"
+    . "    .nm-drawer-close:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }\n"
+    . "    html.nm-drawer-open { overflow: hidden; }\n"
+    . "    @media (prefers-reduced-motion: reduce) { main > .nm-container.nm-drawer, main > .nm-container.nm-drawer.is-open { transition: none; } }\n";
+}
+
+/**
+ * Drawers open from the address: following a link to a drawer (or to an
+ * element inside one) pushes its #hash and the drawer shows whenever the hash
+ * points into it. That makes the phone's back button close it, and a link that
+ * already carries the hash opens the page with the drawer up.
+ */
+function nomentor_drawer_script() {
+  global $_nomentor_has_drawer;
+  if (empty($_nomentor_has_drawer)) return '';
+  return "<script>(function(){var root=document.documentElement,open=null,pushed=false,last=null;"
+    . "function find(h){if(!h||h.length<2)return null;var t=null;try{t=document.getElementById(decodeURIComponent(h.slice(1)));}catch(e){}return t&&t.closest?t.closest('.nm-drawer'):null;}"
+    . "function show(d){if(open===d)return;if(open)open.classList.remove('is-open');else last=document.activeElement;open=d;d.classList.add('is-open');root.classList.add('nm-drawer-open');d.scrollTop=0;try{d.focus({preventScroll:true});}catch(e){}}"
+    . "function hide(){if(!open)return;open.classList.remove('is-open');root.classList.remove('nm-drawer-open');open=null;if(last&&last.focus){try{last.focus({preventScroll:true});}catch(e){}}}"
+    . "function sync(){var d=find(location.hash);if(d)show(d);else hide();}"
+    . "function close(){if(pushed){pushed=false;history.back();}else{history.replaceState(null,'',location.pathname+location.search);sync();}}"
+    . "document.addEventListener('click',function(e){if(!e.target.closest)return;if(e.target.closest('.nm-drawer-close')){close();return;}var a=e.target.closest('a[href^=\"#\"]');if(!a)return;var h=a.getAttribute('href'),d=find(h);if(!d)return;e.preventDefault();if(location.hash!==h){history.pushState(null,'',h);pushed=true;}sync();});"
+    . "document.addEventListener('keydown',function(e){if(open&&e.key==='Escape')close();});"
+    . "window.addEventListener('popstate',function(){if(!find(location.hash))pushed=false;sync();});"
+    . "window.addEventListener('hashchange',sync);sync();})();</script>\n";
+}
+
+function nomentor_accordion_css() {
+  global $_nomentor_has_accordion;
+  if (empty($_nomentor_has_accordion)) return '';
+  return "    :root { interpolate-size: allow-keywords; }\n"
+    . "    .nm-accordion { width: 100%; }\n"
+    . "    .nm-acc-item { border-bottom: 1px solid var(--nm-acc-line, rgba(0,0,0,.12)); }\n"
+    . "    .nm-acc-q { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 2px; cursor: pointer; font-weight: 700; list-style: none; color: var(--nm-acc-q, inherit); }\n"
+    . "    .nm-acc-q::-webkit-details-marker { display: none; }\n"
+    . "    .nm-acc-q:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 4px; }\n"
+    . "    .nm-acc-icon { display: flex; flex-shrink: 0; transition: transform 240ms cubic-bezier(.16,1,.3,1); }\n"
+    . "    .nm-acc-item[open] .nm-acc-icon { transform: rotate(180deg); }\n"
+    . "    .nm-acc-a { padding: 0 2px 20px; line-height: 1.7; color: var(--nm-acc-a, inherit); }\n"
+    // Smooth open/close where the browser can animate to height:auto; an
+    // instant toggle everywhere else.
+    . "    .nm-acc-item::details-content { block-size: 0; overflow: clip; transition: block-size 280ms cubic-bezier(.16,1,.3,1), content-visibility 280ms allow-discrete; }\n"
+    . "    .nm-acc-item[open]::details-content { block-size: auto; }\n"
+    . "    @media (prefers-reduced-motion: reduce) { .nm-acc-item::details-content, .nm-acc-icon { transition: none; } }\n";
+}
+
+/**
+ * Collapsible questions and answers. Native <details>, so it works without
+ * script, is keyboard-operable and stays searchable with find-in-page.
+ */
+function nomentor_render_accordion($element) {
+  $props = $element['props'] ?? [];
+  $id = $element['id'] ?? '';
+  global $_nomentor_has_accordion;
+  $_nomentor_has_accordion = true;
+  $a = nomentor_element_attrs($id, $props, 'nm-accordion');
+  $style = nomentor_build_style($props, $id);
+  foreach (['questionColor' => '--nm-acc-q', 'answerColor' => '--nm-acc-a', 'dividerColor' => '--nm-acc-line'] as $prop => $var) {
+    if (!empty($props[$prop])) $style .= ($style ? '; ' : '') . $var . ': ' . esc_attr(nomentor_resolve_color($props[$prop]));
+  }
+  $style_attr = $style ? " style=\"{$style}\"" : '';
+  $inline = ['class' => [], 'style' => []];
+  $allowed = ['b' => $inline, 'strong' => $inline, 'i' => $inline, 'em' => $inline, 'u' => $inline, 'br' => [], 'span' => $inline,
+    'a' => ['href' => [], 'target' => [], 'rel' => [], 'class' => [], 'style' => []]];
+  $chevron = '<span class="nm-acc-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></span>';
+  $html = "<div{$a['id_attr']}{$a['cls_attr']}{$style_attr}>\n";
+  foreach (($props['items'] ?? []) as $i => $item) {
+    $q = wp_kses($item['question'] ?? '', $allowed);
+    $ans = wp_kses($item['answer'] ?? '', $allowed);
+    if ($q === '' && $ans === '') continue;
+    $open = (!empty($props['openFirst']) && $i === 0) ? ' open' : '';
+    $html .= "  <details class=\"nm-acc-item\"{$open}><summary class=\"nm-acc-q\"><span>{$q}</span>{$chevron}</summary><div class=\"nm-acc-a\">{$ans}</div></details>\n";
+  }
+  return $html . "</div>\n";
+}
+
 /**
  * Videos with "pause when the visitor heads to a form" stop as soon as a form
  * field takes focus or a link that jumps to a form is clicked. Scrolling past
@@ -463,6 +558,17 @@ function nomentor_render_row($row) {
   $attr = ($style && !$id) ? " style=\"{$style}\"" : '';
   $html_id = esc_attr($row['props']['anchorId'] ?? $id);
   $id_attr = $id ? ' id="' . $html_id . '"' : '';
+  if (!empty($row['props']['drawer'])) {
+    // A drawer lives outside the page flow: closed until a link to it (or to
+    // anything inside it) is followed, then it slides up over the whole screen.
+    global $_nomentor_has_drawer;
+    $_nomentor_has_drawer = true;
+    $cls .= ' nm-drawer';
+    $id_attr .= ' role="dialog" aria-modal="true" tabindex="-1"';
+    $inner = '<button type="button" class="nm-drawer-close" aria-label="Close">'
+      . '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+      . '</button>' . $inner;
+  }
   $scoped = nomentor_extract_scoped_css($id, $row['props'] ?? [], $row['props']['customCss'] ?? '');
   return $scoped . '<div class="' . $cls . '"' . $id_attr . $attr . '>' . $inner . '</div>' . "\n";
 }
@@ -667,6 +773,7 @@ function nomentor_render_element($element) {
     case 'form': $result = nomentor_render_form($element); break;
     case 'separator': $result = nomentor_render_separator($element); break;
     case 'video': $result = nomentor_render_video($element); break;
+    case 'accordion': $result = nomentor_render_accordion($element); break;
     default: return '';
   }
 

@@ -339,6 +339,13 @@ const defaultProps = (type) => {
     case 'timer': return { targetDate: '', timezone: 'Asia/Jerusalem', bgColor: '#eef2f7', color: '#1a2744', labelDays: 'ימים', labelHours: 'שעות', labelMinutes: 'דקות', labelSeconds: 'שניות', expiredText: 'הזמן נגמר!' };
     case 'separator': return { lineColor: '#ddd', lineThickness: '1', lineWidth: '', lineStyle: 'solid' };
     case 'video': return { url: '', aspectRatio: '16:9', autoplay: false, maxWidth: '', borderRadius: '8' };
+    case 'accordion': return {
+      items: [
+        { id: 'qa1', question: 'First question?', answer: 'The answer to the first question.' },
+        { id: 'qa2', question: 'Second question?', answer: 'The answer to the second question.' },
+      ],
+      questionColor: '', answerColor: '', dividerColor: '', openFirst: false,
+    };
     default: return {};
   }
 };

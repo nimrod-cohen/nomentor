@@ -1,4 +1,4 @@
-import { Grid, Heading, AlignLeft, Image, MousePointerClick, Timer, ClipboardList, List, UnfoldVertical, Video } from '../icons';
+import { Grid, Heading, AlignLeft, Image, MousePointerClick, Timer, ClipboardList, List, UnfoldVertical, Video, ListCollapse } from '../icons';
 import { dragging } from '../state';
 
 const COMPONENTS = [
@@ -9,6 +9,7 @@ const COMPONENTS = [
   { type: 'video', label: 'Video', icon: Video },
   { type: 'button', label: 'Button', icon: MousePointerClick },
   { type: 'list', label: 'List', icon: List },
+  { type: 'accordion', label: 'Q&A', icon: ListCollapse },
   { type: 'timer', label: 'Timer', icon: Timer },
   { type: 'separator', label: 'Separator', icon: UnfoldVertical },
   { type: 'form', label: 'Form', icon: ClipboardList },

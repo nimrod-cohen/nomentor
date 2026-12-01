@@ -8,6 +8,7 @@ import { FormElement } from './FormElement';
 import { ListElement } from './ListElement';
 import { SeparatorElement } from './SeparatorElement';
 import { VideoElement } from './VideoElement';
+import { AccordionElement } from './AccordionElement';
 import { useEffect, useState } from 'preact/hooks';
 import { selectedId, selectElement, viewportMode } from '../../state';
 import { scopedCustomCss } from '../../utils';
@@ -23,6 +24,7 @@ const RENDERERS = {
   list: ListElement,
   separator: SeparatorElement,
   video: VideoElement,
+  accordion: AccordionElement,
 };
 
 function isHiddenOnViewport(props, viewport) {
