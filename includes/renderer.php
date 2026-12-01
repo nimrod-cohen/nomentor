@@ -266,8 +266,10 @@ function nomentor_generate_static_html($post) {
     .nm-list-icon { display:flex; align-items:center; flex-shrink:0; }
     .nm-separator hr { border:none; display:block; padding:0; }
     .nm-video-play { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0); border:none; padding:0; cursor:pointer; z-index:2; transition:background 200ms ease-out, opacity 200ms ease-out; }
-    .nm-video-play:hover { background:rgba(0,0,0,.15); }
-    .nm-video-play:hover .nm-video-play-circle { transform:scale(1.06); background:#fff; }
+    @media (hover: hover) {
+      .nm-video-play:hover { background:rgba(0,0,0,.15); }
+      .nm-video-play:hover .nm-video-play-circle { transform:scale(1.06); background:#fff; }
+    }
     .nm-video-play-circle { width:64px; height:64px; border-radius:50%; background:rgba(255,255,255,.95); display:flex; align-items:center; justify-content:center; box-shadow:0 6px 20px rgba(0,0,0,.28); color:#1a2744; transition:transform 180ms ease-out, background 180ms ease-out; }
     .nm-video-play-icon svg { margin-inline-start:3px; }
     .nm-video-pause-icon { display:none; }
@@ -276,7 +278,14 @@ function nomentor_generate_static_html($post) {
     /* While playing, the overlay is mostly transparent so the video shows
        through. It comes back on hover so the user can pause. */
     .is-playing .nm-video-play { opacity:0; }
-    .is-playing .nm-video-play:hover { opacity:1; }
+    /* Hover only where hovering exists: on touch screens :hover sticks after a
+       tap and would leave the pause button over the picture. */
+    @media (hover: hover) { .is-playing .nm-video-play:hover { opacity:1; } }
+    .is-playing .nm-video-play:focus-visible { opacity:1; }
+    /* The browser refused sound and the video is running muted: say so until
+       the visitor's first tap turns the sound on. */
+    .nm-video-muted { position:absolute; top:10px; inset-inline-start:10px; z-index:3; display:none; align-items:center; justify-content:center; width:40px; height:40px; border-radius:50%; background:rgba(17,26,69,.82); color:#fff; pointer-events:none; }
+    .is-muted .nm-video-muted { display:flex; }
     textarea.nm-field-input { resize:vertical; }
     @media (max-width: 1024px) { body { {$tablet_font}font-size: {$tablet['base']}px; } }
     @media (max-width: 768px) {
@@ -1021,17 +1030,23 @@ function nomentor_render_video($element) {
     // interacted, so try once when the player is ready and again on the first
     // click, tap, key press or scroll (a scroll rarely counts, but costs
     // nothing to try). It never starts a video the visitor already started or
-    // one they walked away from towards a form.
+    // one they walked away from towards a form. A player that is refused sound
+    // starts muted instead (Vimeo does this by itself); that counts as not
+    // started yet: the first real tap turns the sound on and rewinds to the
+    // beginning, since nothing was heard so far.
     $auto_js = $auto_sound ? 'true' : 'false';
-    $script  = "<script>(function(){var el=document.getElementById('" . esc_js($html_id) . "');if(!el)return;var btn=el.querySelector('.nm-video-play'),iframe=el.querySelector('iframe');if(!iframe)return;var provider='" . $provider . "',player=null,playing=false,started=false,auto={$auto_js};"
-      . "function setPlaying(p){playing=p;if(p){started=true;unbind();}el.classList.toggle('is-playing',p);if(btn)btn.setAttribute('aria-label',p?'Pause video':'Play video');}"
+    $script  = "<script>(function(){var el=document.getElementById('" . esc_js($html_id) . "');if(!el)return;var btn=el.querySelector('.nm-video-play'),iframe=el.querySelector('iframe');if(!iframe)return;var provider='" . $provider . "',player=null,playing=false,started=false,silent=false,auto={$auto_js};"
+      . "function setSilent(m){silent=m;el.classList.toggle('is-muted',m);if(!m)unbind();}"
+      . "function checkSilent(){if(provider==='vimeo'){player.getMuted().then(setSilent).catch(function(){setSilent(false);});}else{setSilent(!!(player.isMuted&&player.isMuted()));}}"
+      . "function unmute(){if(provider==='vimeo'){player.setMuted(false);player.setVolume(1);player.setCurrentTime(0);}else{player.unMute();player.seekTo(0,true);}setSilent(false);play();}"
+      . "function setPlaying(p){playing=p;if(p){var first=!started;started=true;if(auto&&first)checkSilent();else if(!silent)unbind();}el.classList.toggle('is-playing',p);if(btn)btn.setAttribute('aria-label',p?'Pause video':'Play video');}"
       . "function loadSDK(cb){if(provider==='vimeo'){if(window.Vimeo&&window.Vimeo.Player){cb();return;}var ex=document.getElementById('nm-vimeo-sdk');if(ex){ex.addEventListener('load',cb);return;}var s=document.createElement('script');s.id='nm-vimeo-sdk';s.src='https://player.vimeo.com/api/player.js';s.onload=cb;document.head.appendChild(s);}else{if(window.YT&&window.YT.Player){cb();return;}var prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=function(){if(prev)prev();cb();};if(!document.getElementById('nm-yt-sdk')){var s=document.createElement('script');s.id='nm-yt-sdk';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);}}}"
       . "function play(){try{var r=provider==='vimeo'?player.play():player.playVideo();if(r&&r.catch)r.catch(function(){});}catch(e){}}"
-      . "function tryStart(e){if(started||!player||document.documentElement.hasAttribute('data-nm-form-intent'))return;var t=e&&e.target;if(t&&t.closest&&t.closest('.nm-form,a[href^=\"#\"],.nm-video-play'))return;play();}"
+      . "function tryStart(e){if(!player||document.documentElement.hasAttribute('data-nm-form-intent'))return;var t=e&&e.target;if(t&&t.closest&&t.closest('.nm-form,a[href^=\"#\"],.nm-video-play'))return;if(silent){if(e&&e.type!=='scroll')unmute();return;}if(!started)play();}"
       . "var evs=['click','touchend','keydown','scroll'];function unbind(){evs.forEach(function(n){window.removeEventListener(n,tryStart,true);});}"
       . "function ready(){if(!auto)return;evs.forEach(function(n){window.addEventListener(n,tryStart,{capture:true,passive:true});});tryStart();}"
       . "function init(){if(provider==='vimeo'){player=new Vimeo.Player(iframe);player.on('play',function(){setPlaying(true);});player.on('pause',function(){setPlaying(false);});player.on('ended',function(){setPlaying(false);});player.ready().then(ready);}else{player=new YT.Player(iframe,{events:{onReady:ready,onStateChange:function(e){if(e.data===1)setPlaying(true);else if(e.data===2||e.data===0)setPlaying(false);}}});}}"
-      . "loadSDK(init);if(btn)btn.addEventListener('click',function(){if(!player)return;if(playing){provider==='vimeo'?player.pause():player.pauseVideo();}else{play();}});})();</script>\n";
+      . "loadSDK(init);if(btn)btn.addEventListener('click',function(){if(!player)return;if(silent){unmute();return;}if(playing){provider==='vimeo'?player.pause():player.pauseVideo();}else{play();}});})();</script>\n";
   } elseif ($delay > 0 && $html_id) {
     $iframe = '<iframe data-nm-src="' . esc_url($embed) . '" loading="lazy" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen '
       . 'style="' . $iframe_style . '"></iframe>';
@@ -1043,6 +1058,9 @@ function nomentor_render_video($element) {
   }
 
   $pause_attr = $pause_form ? ' data-nm-pause-form' : '';
+  if ($auto_sound) {
+    $overlay .= '<span class="nm-video-muted" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></svg></span>';
+  }
   return "<div{$a['id_attr']}{$a['cls_attr']}{$pause_attr}{$outer_attr}>\n  <div style=\"{$box}\">{$iframe}{$overlay}</div>\n</div>\n{$script}";
 }
 
