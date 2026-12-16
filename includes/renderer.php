@@ -415,8 +415,9 @@ function nomentor_pin_layout($rows) {
 
   if ($corner) {
     $w = max(160, min(800, intval($pin['props']['pinWidth'] ?? 0) ?: 360));
+    $vw = round($w / 18, 2);   // full width is reached on an 1800px window; smaller windows scale it down
     $css .= "    @media (min-width: 1025px) and (min-height: 421px) {\n"
-      . "      main > .nm-container.nm-pin-corner { position: fixed; top: 20px; right: 20px; left: auto; z-index: 40; width: min({$w}px, 20vw); min-height: 0; margin: 0 !important; padding: 0 !important; background: none !important; }\n"
+      . "      main > .nm-container.nm-pin-corner { position: fixed; top: 20px; right: 20px; left: auto; z-index: 40; width: min({$w}px, {$vw}vw); min-height: 0; margin: 0 !important; padding: 0 !important; background: none !important; }\n"
       . "      .nm-pin-corner .nm-video { max-width: none !important; border-radius: 12px; box-shadow: 0 0 0 3px #fff, 0 14px 36px rgba(17,26,69,.32); }\n"
       . "      .nm-pin-corner .nm-video-play-circle { width: 48px; height: 48px; }\n"
       . "      .nm-pin-corner .nm-video-muted { width: 32px; height: 32px; }\n"
