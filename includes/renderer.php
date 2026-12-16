@@ -360,20 +360,53 @@ function nomentor_add_css($selector, $rules) {
  * the rows after it scroll underneath; the first later row with
  * props.coverPinned — and every row after that one — slides over it.
  *
- * pin = 'side' additionally turns the page into two columns on wide screens:
- * the pinned row fills the leading column (right in RTL; full viewport height,
- * content centred) and the rows up to the covering row scroll in the other. props.pinSpanAbove
- * pulls that many rows above the pinned row into the scrolling column, so the
- * split can start higher than the row's own position (which is what mobile
- * uses). Placement is explicit grid rows because the pinned row has to span
- * rows it does not sit next to in the document.
+ * props.pin is the desktop mode; tablet_pin / mobile_pin override it, like every
+ * other per-viewport prop ('' = off, unset = inherit from the larger screen):
  *
- * pin = 'corner' is the same as 'top' on small screens; on wider ones the row
- * leaves the page flow and floats as a small window in the top right corner
- * (props.pinWidth px wide), over everything that scrolls under it.
+ *   top     stuck to the top
+ *   side    two columns: the pinned row fills the leading column (right in RTL;
+ *           full viewport height, content centred) and the rows up to the
+ *           covering row scroll in the other. Desktop only, from 1200px — there
+ *           is no room for it below that, so smaller screens inherit it as 'top'.
+ *           props.pinSpanAbove pulls that many rows above the pinned row into the
+ *           scrolling column, so the split can start higher than the row's own
+ *           position. Placement is explicit grid rows because the pinned row has
+ *           to span rows it does not sit next to in the document.
+ *   corner  out of the page flow, floating as a small window (pinWidth px wide)
+ *           in a corner of the screen (pinCorner). Both can be overridden too.
  *
  * Returns the CSS; row classes are left in $_nomentor_row_classes.
  */
+function nomentor_viewport_prop($props, $key, $viewport, $default = null) {
+  $value = $props[$key] ?? null;
+  if ($viewport !== 'desktop') $value = $props['tablet_' . $key] ?? $value;
+  if ($viewport === 'mobile')  $value = $props['mobile_' . $key] ?? $value;
+  return $value ?? $default;
+}
+
+function nomentor_pin_mode($props, $viewport) {
+  $mode = nomentor_viewport_prop($props, 'pin', $viewport, '');
+  if ($mode === 'side' && $viewport !== 'desktop') return 'top';
+  return in_array($mode, ['top', 'side', 'corner'], true) ? $mode : '';
+}
+
+function nomentor_pin_corner_css($props, $viewport) {
+  $w = max(120, min(800, intval(nomentor_viewport_prop($props, 'pinWidth', $viewport, 0)) ?: 360));
+  // Keep its proportion to the screen: on desktop the full width is reached on
+  // an 1800px window, on small screens it never takes more than a share of it.
+  $share = $viewport === 'desktop' ? round($w / 18, 2) : ($viewport === 'tablet' ? 35 : 45);
+  $corner = nomentor_viewport_prop($props, 'pinCorner', $viewport, 'top-right');
+  if (!in_array($corner, ['top-right', 'top-left', 'bottom-right', 'bottom-left'], true)) $corner = 'top-right';
+  [$y, $x] = explode('-', $corner);
+  $gap = $viewport === 'mobile' ? 10 : 20;
+  $pos = ($y === 'top' ? "top: {$gap}px; bottom: auto; " : "top: auto; bottom: {$gap}px; ")
+       . ($x === 'right' ? "right: {$gap}px; left: auto;" : "right: auto; left: {$gap}px;");
+  return "      main > .nm-container.nm-pin { position: fixed; {$pos} z-index: 40; width: min({$w}px, {$share}vw); min-height: 0; margin: 0 !important; padding: 0 !important; background: none !important; }\n"
+    . "      .nm-pin .nm-video { max-width: none !important; border-radius: 12px; box-shadow: 0 0 0 3px #fff, 0 14px 36px rgba(17,26,69,.32); }\n"
+    . "      .nm-pin .nm-video-play-circle { width: 48px; height: 48px; }\n"
+    . "      .nm-pin .nm-video-muted { width: 32px; height: 32px; }\n";
+}
+
 function nomentor_pin_layout($rows) {
   global $_nomentor_row_classes;
   $_nomentor_row_classes = [];
@@ -388,20 +421,20 @@ function nomentor_pin_layout($rows) {
 
   $pin_at = null;
   foreach ($visible as $i => $row) {
-    $mode = $row['props']['pin'] ?? '';
-    if (in_array($mode, ['top', 'side', 'corner'], true)) { $pin_at = $i; break; }
+    $modes = [];
+    foreach (['desktop', 'tablet', 'mobile'] as $vp) $modes[$vp] = nomentor_pin_mode($row['props'] ?? [], $vp);
+    if (array_filter($modes)) { $pin_at = $i; break; }
   }
   if ($pin_at === null) return '';
 
   $pin   = $visible[$pin_at];
-  $side  = ($pin['props']['pin'] === 'side');
-  $corner = ($pin['props']['pin'] === 'corner');
+  $side  = ($modes['desktop'] === 'side');
   $cover_at = null;
   for ($i = $pin_at + 1; $i < count($visible); $i++) {
     if (!empty($visible[$i]['props']['coverPinned'])) { $cover_at = $i; break; }
   }
 
-  $_nomentor_row_classes[$pin['id']] = ' nm-pin' . ($side ? ' nm-pin-side' : ($corner ? ' nm-pin-corner' : ''));
+  $_nomentor_row_classes[$pin['id']] = ' nm-pin' . ($side ? ' nm-pin-side' : '');
   if ($cover_at !== null) $_nomentor_row_classes[$visible[$cover_at]['id']] = ' nm-cover';
 
   // A pinned video may never eat the screen: cap its width from the viewport
@@ -413,15 +446,21 @@ function nomentor_pin_layout($rows) {
   // Too short to share with a pinned row (phone in landscape): let it scroll.
   $css .= "    @media (max-height: 420px) { .nm-pin { position: static; } }\n";
 
-  if ($corner) {
-    $w = max(160, min(800, intval($pin['props']['pinWidth'] ?? 0) ?: 360));
-    $vw = round($w / 18, 2);   // full width is reached on an 1800px window; smaller windows scale it down
-    $css .= "    @media (min-width: 1025px) and (min-height: 421px) {\n"
-      . "      main > .nm-container.nm-pin-corner { position: fixed; top: 20px; right: 20px; left: auto; z-index: 40; width: min({$w}px, {$vw}vw); min-height: 0; margin: 0 !important; padding: 0 !important; background: none !important; }\n"
-      . "      .nm-pin-corner .nm-video { max-width: none !important; border-radius: 12px; box-shadow: 0 0 0 3px #fff, 0 14px 36px rgba(17,26,69,.32); }\n"
-      . "      .nm-pin-corner .nm-video-play-circle { width: 48px; height: 48px; }\n"
-      . "      .nm-pin-corner .nm-video-muted { width: 32px; height: 32px; }\n"
-      . "    }\n";
+  // The rules above are 'top'; screens with another mode replace them.
+  $ranges = [
+    'desktop' => '(min-width: 1025px)',
+    'tablet'  => '(min-width: 769px) and (max-width: 1024px)',
+    'mobile'  => '(max-width: 768px)',
+  ];
+  foreach ($ranges as $vp => $range) {
+    if ($modes[$vp] === 'corner') {
+      $css .= "    @media {$range} and (min-height: 421px) {\n" . nomentor_pin_corner_css($pin['props'], $vp) . "    }\n";
+    } elseif ($modes[$vp] === '') {
+      $css .= "    @media {$range} {\n"
+        . "      .nm-pin { position: static; }\n"
+        . "      .nm-pin .nm-video { max-width: var(--nm-mw, 100%) !important; }\n"
+        . "    }\n";
+    }
   }
 
   if ($side) {

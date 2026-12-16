@@ -5,6 +5,7 @@ import { IconPicker } from './IconPicker';
 import { ColorSelector } from './ColorSelector';
 import { BoxShadowEditor, shadowToCSS } from './BoxShadowEditor';
 import { EffectsField } from './EffectsField';
+import { resolveViewportProp, getPinMode } from '../utils';
 
 // Per-section open/closed state, persists across element switches in the
 // session. Effects starts collapsed; everything else expanded.
@@ -934,6 +935,61 @@ function GridProps({ element }) {
   );
 }
 
+// ── Pinning (viewport-aware: each screen size has its own mode) ──
+
+const PIN_CORNERS = [
+  { value: 'top-right', label: 'Top right' }, { value: 'top-left', label: 'Top left' },
+  { value: 'bottom-right', label: 'Bottom right' }, { value: 'bottom-left', label: 'Bottom left' },
+];
+
+function PinFields({ props, onUpdate }) {
+  const vp = viewportMode.value;
+  const prefix = VP_PREFIX[vp];
+  const isDesktop = vp === 'desktop';
+  const mode = getPinMode(props);
+  const overridden = key => !isDesktop && props[prefix + key] != null;
+  const cls = key => `prop-input ${overridden(key) ? 'overridden' : ''}`;
+
+  const label = (text, key) => (
+    <>{text}{!isDesktop && <span class="spacing-vp-label"> ({vp})</span>}
+      {overridden(key) && <button class="settings-reset" onClick={() => onUpdate({ [prefix + key]: undefined })} title="Reset">&times;</button>}</>
+  );
+
+  return (
+    <>
+      <PropField label={label('Pin while scrolling', 'pin')}>
+        <select class={cls('pin')} value={mode} onChange={e => onUpdate({ [prefix + 'pin']: e.target.value || (isDesktop ? undefined : '') })}>
+          <option value="">Off</option>
+          <option value="top">Stick to the top</option>
+          {isDesktop && <option value="side">Beside the content</option>}
+          <option value="corner">Floating window</option>
+        </select>
+      </PropField>
+      {mode === 'side' && (
+        <PropField label="Containers above to start beside">
+          <input type="number" min="0" step="1" class="prop-input" value={props.pinSpanAbove ?? 0}
+            onInput={e => onUpdate({ pinSpanAbove: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
+        </PropField>
+      )}
+      {mode === 'corner' && (
+        <>
+          <PropField label={label('Window position', 'pinCorner')}>
+            <select class={cls('pinCorner')} value={resolveViewportProp(props, 'pinCorner') ?? 'top-right'}
+              onChange={e => onUpdate({ [prefix + 'pinCorner']: e.target.value })}>
+              {PIN_CORNERS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+            </select>
+          </PropField>
+          <PropField label={label('Window max width (px)', 'pinWidth')}>
+            <input type="number" min="120" max="800" step="10" class={cls('pinWidth')}
+              value={resolveViewportProp(props, 'pinWidth') ?? 360}
+              onInput={e => onUpdate({ [prefix + 'pinWidth']: parseInt(e.target.value, 10) || undefined })} />
+          </PropField>
+        </>
+      )}
+    </>
+  );
+}
+
 // ── Container ──
 
 function ContainerProps({ row }) {
@@ -959,32 +1015,9 @@ function ContainerProps({ row }) {
       <PropField label="Background Color">
         <ColorSelector value={props.bgColor || ''} onChange={v => { updateRowProps(row.id, { bgColor: v }); commitChange('Change container background'); }} placeholder="none" />
       </PropField>
-      <PropField label="Pin while scrolling">
-        <select class="prop-input" value={props.pin || ''} onChange={e => update({ pin: e.target.value || undefined })}>
-          <option value="">Off</option>
-          <option value="top">Stick to the top</option>
-          <option value="side">Top on small screens, beside the content on wide ones</option>
-          <option value="corner">Top on small screens, floating corner window on wide ones</option>
-        </select>
-        {props.pin === 'corner' && (
-          <label class="prop-checkbox" style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
-            <span>Window width, up to</span>
-            <input type="number" min="160" max="800" step="10" class="prop-input" style={{ width: 70 }}
-              value={props.pinWidth ?? 360}
-              onInput={e => update({ pinWidth: parseInt(e.target.value, 10) || undefined })} />
-            <span>px</span>
-          </label>
-        )}
-        {props.pin === 'side' && (
-          <label class="prop-checkbox" style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
-            <span>On wide screens, start beside</span>
-            <input type="number" min="0" step="1" class="prop-input" style={{ width: 52 }}
-              value={props.pinSpanAbove ?? 0}
-              onInput={e => update({ pinSpanAbove: Math.max(0, parseInt(e.target.value, 10) || 0) })} />
-            <span>containers above</span>
-          </label>
-        )}
-        <label class="prop-checkbox" style={{ marginTop: 6 }}>
+      <PinFields props={props} onUpdate={update} />
+      <PropField label="Over a pinned container">
+        <label class="prop-checkbox">
           <input type="checkbox" checked={!!props.coverPinned} onChange={e => update({ coverPinned: e.target.checked || undefined })} />
           <span>Slides over a pinned container (this one and everything below it)</span>
         </label>

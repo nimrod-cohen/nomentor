@@ -3,11 +3,17 @@ import { shadowToCSS } from './components/BoxShadowEditor';
 import { resolveColor } from './components/ColorSelector';
 
 /** Resolve a simple numeric prop for current viewport (mobile → tablet → desktop) */
-const resolveViewportProp = (props, prop) => {
+export const resolveViewportProp = (props, prop) => {
   const vp = viewportMode.value;
   if (vp === 'mobile') return props[`mobile_${prop}`] ?? props[`tablet_${prop}`] ?? props[prop];
   if (vp === 'tablet') return props[`tablet_${prop}`] ?? props[prop];
   return props[prop];
+};
+
+/** Pin mode on the current viewport; 'side' needs a wide screen, so smaller ones inherit it as 'top' */
+export const getPinMode = (props) => {
+  const mode = resolveViewportProp(props, 'pin') ?? '';
+  return mode === 'side' && viewportMode.value !== 'desktop' ? 'top' : mode;
 };
 
 /** Resolve border-radius for current viewport */

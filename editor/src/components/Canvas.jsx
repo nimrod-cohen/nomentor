@@ -4,7 +4,7 @@ import { rows, dragging, dropTargetId, dropOnCanvas, dropOnContainer, selectedId
 function isHiddenOnViewport(props, viewport) {
   return !!props?.hideOn?.[viewport];
 }
-import { buildFlexContainerStyle } from '../utils';
+import { buildFlexContainerStyle, getPinMode } from '../utils';
 import { ElementRenderer } from './rows/ElementRenderer';
 import { useEffect } from 'preact/hooks';
 
@@ -142,7 +142,7 @@ function CanvasRow({ row }) {
         onDragOver={onRowDragOver}
         onDrop={onRowDrop}
       >
-        <div class="row-label">container{row.props?.drawer ? ' · drawer (opens from a link)' : ''}{row.props?.pin ? ' · pinned' : ''}{row.props?.coverPinned ? ' · slides over pinned' : ''}{isHiddenOnViewport(row.props, viewportMode.value) ? ' (hidden)' : ''}</div>
+        <div class="row-label">container{row.props?.drawer ? ' · drawer (opens from a link)' : ''}{getPinMode(row.props ?? {}) ? ' · pinned' : ''}{row.props?.coverPinned ? ' · slides over pinned' : ''}{isHiddenOnViewport(row.props, viewportMode.value) ? ' (hidden)' : ''}</div>
         {row.elements.length === 0 && (
           <div class="row-empty">Empty container — drag a component here</div>
         )}
