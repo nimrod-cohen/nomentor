@@ -368,6 +368,10 @@ function nomentor_add_css($selector, $rules) {
  * uses). Placement is explicit grid rows because the pinned row has to span
  * rows it does not sit next to in the document.
  *
+ * pin = 'corner' is the same as 'top' on small screens; on wider ones the row
+ * leaves the page flow and floats as a small window in the top right corner
+ * (props.pinWidth px wide), over everything that scrolls under it.
+ *
  * Returns the CSS; row classes are left in $_nomentor_row_classes.
  */
 function nomentor_pin_layout($rows) {
@@ -385,18 +389,19 @@ function nomentor_pin_layout($rows) {
   $pin_at = null;
   foreach ($visible as $i => $row) {
     $mode = $row['props']['pin'] ?? '';
-    if ($mode === 'top' || $mode === 'side') { $pin_at = $i; break; }
+    if (in_array($mode, ['top', 'side', 'corner'], true)) { $pin_at = $i; break; }
   }
   if ($pin_at === null) return '';
 
   $pin   = $visible[$pin_at];
   $side  = ($pin['props']['pin'] === 'side');
+  $corner = ($pin['props']['pin'] === 'corner');
   $cover_at = null;
   for ($i = $pin_at + 1; $i < count($visible); $i++) {
     if (!empty($visible[$i]['props']['coverPinned'])) { $cover_at = $i; break; }
   }
 
-  $_nomentor_row_classes[$pin['id']] = ' nm-pin' . ($side ? ' nm-pin-side' : '');
+  $_nomentor_row_classes[$pin['id']] = ' nm-pin' . ($side ? ' nm-pin-side' : ($corner ? ' nm-pin-corner' : ''));
   if ($cover_at !== null) $_nomentor_row_classes[$visible[$cover_at]['id']] = ' nm-cover';
 
   // A pinned video may never eat the screen: cap its width from the viewport
@@ -407,6 +412,16 @@ function nomentor_pin_layout($rows) {
   $css .= "    .nm-cover, .nm-cover ~ .nm-container { position: relative; z-index: 30; }\n";
   // Too short to share with a pinned row (phone in landscape): let it scroll.
   $css .= "    @media (max-height: 420px) { .nm-pin { position: static; } }\n";
+
+  if ($corner) {
+    $w = max(160, min(800, intval($pin['props']['pinWidth'] ?? 0) ?: 360));
+    $css .= "    @media (min-width: 1025px) and (min-height: 421px) {\n"
+      . "      main > .nm-container.nm-pin-corner { position: fixed; top: 20px; right: 20px; left: auto; z-index: 40; width: min({$w}px, 20vw); min-height: 0; margin: 0 !important; padding: 0 !important; background: none !important; }\n"
+      . "      .nm-pin-corner .nm-video { max-width: none !important; border-radius: 12px; box-shadow: 0 0 0 3px #fff, 0 14px 36px rgba(17,26,69,.32); }\n"
+      . "      .nm-pin-corner .nm-video-play-circle { width: 48px; height: 48px; }\n"
+      . "      .nm-pin-corner .nm-video-muted { width: 32px; height: 32px; }\n"
+      . "    }\n";
+  }
 
   if ($side) {
     $above = max(0, intval($pin['props']['pinSpanAbove'] ?? 0));

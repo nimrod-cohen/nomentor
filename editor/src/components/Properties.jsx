@@ -964,7 +964,17 @@ function ContainerProps({ row }) {
           <option value="">Off</option>
           <option value="top">Stick to the top</option>
           <option value="side">Top on small screens, beside the content on wide ones</option>
+          <option value="corner">Top on small screens, floating corner window on wide ones</option>
         </select>
+        {props.pin === 'corner' && (
+          <label class="prop-checkbox" style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
+            <span>Window width, up to</span>
+            <input type="number" min="160" max="800" step="10" class="prop-input" style={{ width: 70 }}
+              value={props.pinWidth ?? 360}
+              onInput={e => update({ pinWidth: parseInt(e.target.value, 10) || undefined })} />
+            <span>px</span>
+          </label>
+        )}
         {props.pin === 'side' && (
           <label class="prop-checkbox" style={{ marginTop: 6, alignItems: 'center', gap: 6 }}>
             <span>On wide screens, start beside</span>

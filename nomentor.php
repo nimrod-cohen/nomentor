@@ -6,7 +6,7 @@
  * Plugin Name:       Nomentor
  * Plugin URI:        https://github.com/nimrod-cohen/nomentor
  * Description:       A lightweight WYSIWYG page builder that generates clean, modern, static HTML. No bloat, no overhead.
- * Version:           1.6.0
+ * Version:           1.7.0
  * Author:            nimrod-cohen
  * Author URI:        https://github.com/nimrod-cohen
  * License:           GPL-2.0+
@@ -244,6 +244,27 @@ add_action('manage_nomentor_page_posts_custom_column', function ($column, $post_
   }
 }, 10, 2);
 
+// Preview of an unpublished page: rendered on the fly for logged-in editors,
+// nothing is written to /static/.
+function nomentor_preview_url($post_id) {
+  return admin_url('admin-post.php?action=nomentor_preview&post_id=' . intval($post_id));
+}
+
+add_action('admin_post_nomentor_preview', function () {
+  $post_id = intval($_GET['post_id'] ?? 0);
+  $post = get_post($post_id);
+  if (!$post || $post->post_type !== 'nomentor_page' || !current_user_can('edit_post', $post_id)) {
+    wp_die('Access denied', '', ['response' => 403]);
+  }
+  $page = clone $post;
+  $page->post_name = '';   // no slug: the image optimizer must not write WebP files for a preview
+  nocache_headers();
+  header('Content-Type: text/html; charset=utf-8');
+  header('X-Robots-Tag: noindex');
+  echo nomentor_generate_static_html($page);
+  exit;
+});
+
 // Add "Design" and "View" row actions
 function nomentor_add_row_actions($actions, $post) {
   if ($post->post_type !== 'nomentor_page') return $actions;
@@ -254,6 +275,8 @@ function nomentor_add_row_actions($actions, $post) {
   if ($post->post_status === 'publish' && $post->post_name) {
     $view_url = home_url('/static/' . $post->post_name . '/');
     $actions['view'] = '<a href="' . esc_url($view_url) . '" target="_blank">View</a>';
+  } elseif ($post->post_status !== 'trash') {
+    $actions['view'] = '<a href="' . esc_url(nomentor_preview_url($post->ID)) . '" target="_blank">Preview</a>';
   }
 
   $actions['nm_export'] = '<a href="#" class="nomentor-export-link" data-post-id="' . $post->ID . '">Export</a>';

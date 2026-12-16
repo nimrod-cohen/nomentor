@@ -21,7 +21,7 @@ function nomentor_render_editor() {
   $back_url = admin_url('edit.php?post_type=nomentor_page');
   $view_url = ($post->post_status === 'publish' && $post->post_name)
     ? home_url('/static/' . $post->post_name . '/')
-    : '';
+    : nomentor_preview_url($post->ID);
   $title = esc_html($post->post_title);
 
   $css_url = NOMENTOR_URL . 'editor/editor.css?v=' . nomentor_version();
