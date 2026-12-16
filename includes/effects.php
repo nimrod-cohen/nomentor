@@ -181,3 +181,65 @@ function nomentor_effects_entrance_script() {
 </script>
 JS;
 }
+
+/**
+ * Script for images with "Play only while on screen" (playInView prop).
+ * An <img> animation has no play/pause API, so each image is fetched once and
+ * shown as one of two copies: a still of its first frame, or a fresh blob URL,
+ * which always starts from the beginning. If the file can't be fetched, the
+ * image stays a normal animated image. Only emitted if used.
+ */
+function nomentor_play_in_view_script() {
+  global $_nomentor_has_play_in_view;
+  if (empty($_nomentor_has_play_in_view)) return '';
+  return <<<'JS'
+<script>
+(function(){
+  if(!('IntersectionObserver' in window)||!window.fetch)return;
+  if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  function still(blob){
+    if(blob.type.indexOf('svg')>-1)return blob.text().then(function(t){
+      var i=t.lastIndexOf('</svg>');
+      return new Blob([t.slice(0,i)+'<style>*{animation-play-state:paused!important}</style></svg>'],{type:'image/svg+xml'});
+    });
+    return new Promise(function(ok,no){
+      var im=new Image(),u=URL.createObjectURL(blob);
+      im.onerror=no;
+      im.onload=function(){
+        var c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;
+        c.getContext('2d').drawImage(im,0,0);URL.revokeObjectURL(u);
+        c.toBlob(function(b){b?ok(b):no();});
+      };
+      im.src=u;
+    });
+  }
+  document.querySelectorAll('img[data-nm-play-in-view]').forEach(function(img){
+    var moving,frame,url,playing=false,want=false,asked=false;
+    function show(blob){
+      var old=url;url=URL.createObjectURL(blob);
+      img.onload=function(){if(old)URL.revokeObjectURL(old);old=null;};
+      img.src=url;
+    }
+    function sync(){if(frame&&want!==playing){playing=want;show(want?moving:frame);}}
+    function load(){
+      if(asked)return;asked=true;
+      fetch(img.currentSrc||img.src).then(function(r){if(!r.ok)throw 0;return r.blob();})
+        .then(function(b){moving=b;return still(b);})
+        .then(function(f){frame=f;if(!want)show(frame);sync();})
+        .catch(function(){});
+    }
+    /* fetch one screen ahead, so the still is in place before it is seen */
+    new IntersectionObserver(function(es,o){
+      if(es[es.length-1].isIntersecting){o.disconnect();load();}
+    },{rootMargin:'100% 0px'}).observe(img);
+    /* start once 35% is visible, reset only when fully out of view */
+    new IntersectionObserver(function(es){
+      var e=es[es.length-1];
+      if(e.intersectionRatio>=0.35)want=true;else if(!e.isIntersecting)want=false;
+      sync();
+    },{threshold:[0,0.35]}).observe(img);
+  });
+})();
+</script>
+JS;
+}

@@ -306,7 +306,7 @@ const VP_DIM_KEYS = {
 };
 
 function ImageProps({ element }) {
-  const { src, alt } = element.props;
+  const { src, alt, playInView } = element.props;
 
   function selectImage() {
     openMediaPicker().then(img => {
@@ -353,6 +353,13 @@ function ImageProps({ element }) {
         <input type="text" class="prop-input" value={alt || ''} placeholder="Describe the image"
           onInput={e => updateElementProps(element.id, { alt: e.target.value })}
           onBlur={() => commitChange('Edit alt text')} />
+      </PropField>
+      <PropField label="Animation">
+        <label class="prop-checkbox">
+          <input type="checkbox" checked={!!playInView}
+            onChange={e => { updateElementProps(element.id, { playInView: e.target.checked || undefined }); commitChange('Edit image animation'); }} />
+          <span>Play only while on screen (animated GIF or SVG): starts when scrolled into view, resets when scrolled away</span>
+        </label>
       </PropField>
       <ImageDimensions element={element} />
     </>

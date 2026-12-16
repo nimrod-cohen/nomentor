@@ -97,6 +97,8 @@ function nomentor_generate_static_html($post) {
   // Reset effects tracking
   global $_nomentor_has_entrance;
   $_nomentor_has_entrance = false;
+  global $_nomentor_has_play_in_view;
+  $_nomentor_has_play_in_view = false;
 
   // Set current slug for image optimizer
   global $_nomentor_current_slug;
@@ -212,6 +214,7 @@ function nomentor_generate_static_html($post) {
   // Effects: CSS goes inline in <style>, entrance observer at end of body
   $effects_css = nomentor_effects_css();
   $page_scripts .= nomentor_effects_entrance_script();
+  $page_scripts .= nomentor_play_in_view_script();
   $page_scripts .= nomentor_video_pause_form_script();
   $page_scripts .= nomentor_drawer_script();
   // Emitted after the pin rules on purpose: a drawer that follows a covering
@@ -1037,7 +1040,15 @@ function nomentor_render_image($element) {
     return "<picture{$a['id_attr']}{$a['cls_attr']}>\n  <source srcset=\"{$webp}\" type=\"image/webp\">\n  <img src=\"{$src}\" alt=\"{$alt}\"{$img_cls_only}{$img_style} loading=\"lazy\">\n</picture>\n";
   }
   // No webp wrapper — id+class+style all on the img.
-  return "<img src=\"{$src}\" alt=\"{$alt}\"{$a_img['id_attr']}{$a_img['cls_attr']}{$img_style} loading=\"lazy\">\n";
+  // An animated image can wait for the visitor: it plays (and loops) while on
+  // screen and goes back to its first frame once scrolled away.
+  $play = '';
+  if (!empty($props['playInView'])) {
+    global $_nomentor_has_play_in_view;
+    $_nomentor_has_play_in_view = true;
+    $play = ' data-nm-play-in-view';
+  }
+  return "<img src=\"{$src}\" alt=\"{$alt}\"{$a_img['id_attr']}{$a_img['cls_attr']}{$img_style}{$play} loading=\"lazy\">\n";
 }
 
 /**
